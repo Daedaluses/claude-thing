@@ -4,6 +4,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { HOST, PORT, WEBPAGE_DIST, DAEMON_VERSION, DAEMON_ROOT } from './config.js';
 import { log } from './log.js';
+import { rejectReason } from './origin-guard.js';
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -28,6 +29,16 @@ function readBody(req) {
 export function createHttpServer({ hub, store, permissionBridge, sources }) {
   const server = http.createServer(async (req, res) => {
     const url = (req.url || '/').split('?')[0];
+
+    // Before anything else: a request from a foreign web page or a rebound
+    // hostname gets nothing — not a hook, not the API, not even the page.
+    const refused = rejectReason(req.headers);
+    if (refused) {
+      log('XX', `refused ${req.method} ${url}: ${refused}`);
+      res.writeHead(403, { 'Content-Type': 'text/plain' });
+      return res.end('forbidden');
+    }
+
     if (req.method === 'POST') log('IN', `${req.method} ${req.url}`);
 
     // Hook ingestion: PermissionRequest is held; everything else is
@@ -101,6 +112,15 @@ export function createHttpServer({ hub, store, permissionBridge, sources }) {
   });
 
   server.on('upgrade', (req, socket, head) => {
+    // The hub can approve permissions, so this is the check that matters most:
+    // browsers let any page open a WebSocket to localhost, and the Origin header
+    // is the only thing that says which page it was.
+    const refused = rejectReason(req.headers);
+    if (refused) {
+      log('XX', `refused ws upgrade: ${refused}`);
+      socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+      return;
+    }
     if ((req.url || '').split('?')[0] === '/ws') {
       hub.wss.handleUpgrade(req, socket, head, (ws) => {
         hub.wss.emit('connection', ws, req);
