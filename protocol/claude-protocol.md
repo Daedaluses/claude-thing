@@ -15,6 +15,16 @@ Swift Nocturne relay) ⇄ daemon `ws://127.0.0.1:8790/ws`. The Swift relay
 converts MsgPack↔JSON at the BT boundary; frames are otherwise passed through
 with ids preserved.
 
+**Who may connect** (`daemon/src/origin-guard.js`). Loopback binding keeps out
+other machines, not other web pages. Every request to :8790, HTTP or WebSocket,
+must carry a loopback `Host` (`127.0.0.1`, `localhost`, `[::1]`), or it gets a
+403. That stops DNS rebinding. If it carries an `Origin`, that must be a
+loopback page too, or it also gets a 403. That stops a page in the user's
+browser from opening `/ws` and answering permissions, or from posting forged
+`/hook` events. Native clients (Claude Code http hooks, the Swift relay, the
+emulator bridge, curl) send no `Origin` and are unaffected. A new browser-based
+client must be served from a loopback origin.
+
 ## Bridge handshake (daemon-internal, relays + webpage only)
 
 First frame from any client of the daemon hub:
